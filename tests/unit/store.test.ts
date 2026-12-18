@@ -2,7 +2,12 @@ import { createHash } from 'node:crypto';
 import { BlobPreconditionFailedError } from '@vercel/blob';
 import { describe, expect, it } from 'vitest';
 import { silentLogger } from '../../src/lib/signups/log';
-import { applySubmission, emailHash, signupKey } from '../../src/lib/signups/record';
+import {
+  applySubmission,
+  emailHash,
+  parseStoredRecord,
+  signupKey,
+} from '../../src/lib/signups/record';
 import { createBlobStore, type BlobApi } from '../../src/lib/signups/store/blob';
 import { chooseStoreKind, createStore } from '../../src/lib/signups/store/index';
 import { createMemoryStore } from '../../src/lib/signups/store/memory';
@@ -70,6 +75,22 @@ describe('applySubmission', () => {
         'updatedAt',
       ].sort(),
     );
+  });
+});
+
+describe('parseStoredRecord', () => {
+  it('keeps every flag reason, including the bot check ones', () => {
+    for (const reason of ['honeypot', 'too_fast', 'bot', 'bot_check_failed'] as const) {
+      const stored = JSON.parse(
+        JSON.stringify(applySubmission(null, input({ flagged: reason }), T1)),
+      );
+      expect(parseStoredRecord(stored)?.flagged).toBe(reason);
+    }
+  });
+
+  it('reads an unknown flag as not flagged', () => {
+    const stored = { ...applySubmission(null, input(), T1), flagged: 'something-else' };
+    expect(parseStoredRecord(stored)?.flagged).toBeNull();
   });
 });
 

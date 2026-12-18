@@ -7,6 +7,7 @@
  */
 import { track } from '@vercel/analytics';
 import { FIELD, type SubscribeRequest, type SubscribeResponse } from '@/lib/signups/contract';
+import { postSignup } from './bot-protection';
 
 const UTM_KEYS = [
   FIELD.utmSource,
@@ -195,7 +196,7 @@ function enhance(root: HTMLElement) {
 
     setBusy(true);
     try {
-      const response = await fetch(form.action, {
+      const response = await postSignup(form.action, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
         body: JSON.stringify(payload),

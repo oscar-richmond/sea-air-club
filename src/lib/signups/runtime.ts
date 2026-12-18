@@ -3,6 +3,7 @@
  * Rate limiters and the store live for as long as the server instance does.
  */
 import type { APIContext } from 'astro';
+import { checkBotId } from 'botid/server';
 import { parseRecipients, senderForEnvironment, type EmailSender } from '@/lib/email/resend';
 import type { DigestDeps } from './digest';
 import { createWelcomeHook } from './welcome';
@@ -11,7 +12,7 @@ import { createExportFailureLimiter, type ExportDeps } from './export';
 import { consoleLogger } from './log';
 import { createRateLimiter } from './rate-limit';
 import { createStore, type SignupStore } from './store';
-import { createSubscribeRateLimiter, type SubscribeDeps } from './subscribe';
+import { createSubscribeRateLimiter, type BotCheck, type SubscribeDeps } from './subscribe';
 
 // The local dev server (and the end-to-end tests that run against it) all come from one
 // address, so the per-IP limit is relaxed there. Production uses the real limit.
@@ -46,6 +47,13 @@ function emailSender(env: { resendApiKey: string | undefined; vercelEnv: string 
   return senderForEnvironment(env.resendApiKey, env.vercelEnv);
 }
 
+/**
+ * Vercel BotID, basic mode (free on every plan). The pop-up's script adds the challenge
+ * header (src/components/signup/bot-protection.ts). Under `astro dev` it always answers
+ * "human", so local development and the end-to-end tests are unaffected.
+ */
+const vercelBotCheck: BotCheck = async () => (await checkBotId()).isBot;
+
 /** The site's own address, for links in emails. */
 const siteUrl = (): string => import.meta.env.SITE ?? 'https://seaairclub.co.uk';
 
@@ -63,6 +71,7 @@ export function subscribeDeps(context: APIContext): SubscribeDeps {
     logger: consoleLogger,
     allowLocalhostOrigin: import.meta.env.DEV,
     clientAddress: clientAddressOf(context),
+    checkBot: vercelBotCheck,
   };
 }
 
