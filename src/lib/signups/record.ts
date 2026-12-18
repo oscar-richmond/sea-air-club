@@ -1,5 +1,11 @@
 import { createHash } from 'node:crypto';
-import type { SignupInput, SignupRecord, SignupSource } from './types';
+import {
+  FLAG_REASONS,
+  type FlagReason,
+  type SignupInput,
+  type SignupRecord,
+  type SignupSource,
+} from './types';
 
 export const STORAGE_PREFIX = 'signups/';
 
@@ -81,6 +87,10 @@ function readSource(value: unknown): SignupSource {
   return source;
 }
 
+function isFlagReason(value: unknown): value is FlagReason {
+  return typeof value === 'string' && (FLAG_REASONS as readonly string[]).includes(value);
+}
+
 /** Read a stored record defensively. Returns null if it isn't one of ours. */
 export function parseStoredRecord(value: unknown): SignupRecord | null {
   if (!value || typeof value !== 'object') return null;
@@ -97,6 +107,6 @@ export function parseStoredRecord(value: unknown): SignupRecord | null {
     submissions: typeof r.submissions === 'number' && r.submissions > 0 ? r.submissions : 1,
     firstSource: readSource(r.firstSource),
     lastSource: readSource(r.lastSource ?? r.firstSource),
-    flagged: r.flagged === 'honeypot' || r.flagged === 'too_fast' ? r.flagged : null,
+    flagged: isFlagReason(r.flagged) ? r.flagged : null,
   };
 }

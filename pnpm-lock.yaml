@@ -32,6 +32,9 @@ importers:
       astro:
         specifier: 7.4.1
         version: 7.4.1(@types/node@22.20.5)(@vercel/blob@2.8.2)(@vercel/functions@3.10.5)(jiti@2.7.0)(yaml@2.9.1)
+      botid:
+        specifier: 1.5.16
+        version: 1.5.16
       qrcode:
         specifier: ^1.5.4
         version: 1.5.4
@@ -993,6 +996,17 @@ packages:
 
   boolbase@1.0.0:
     resolution: {integrity: sha512-JZOSA7Mo9sNGB8+UjSgzdLtokWAky1zbztM3WRLCbZ70/3cTANmQmOdR7y2g+J0e2WXywy1yS468tY+IruqEww==}
+
+  botid@1.5.16:
+    resolution: {integrity: sha512-odKwg1tjYvOw19C+rsfzCkKW6wFYGptNWZy/ltOvRCfmZxiTXX8pZZSAm0fQTMDfSWq1U/UqHJPnCe+PxbBhBA==}
+    peerDependencies:
+      next: '*'
+      react: ^18.0.0 || ^19.0.0
+    peerDependenciesMeta:
+      next:
+        optional: true
+      react:
+        optional: true
 
   brace-expansion@5.0.12:
     resolution: {integrity: sha512-YovQ3rzhaLMIrDjNDMkNS01tea93qhEhG5xy8f6+R0l+dw3Ki+5sCoIoI942iuLZTHWogWktgwVDhU09iNEimQ==}
@@ -3329,6 +3343,8 @@ snapshots:
       file-uri-to-path: 1.0.0
 
   boolbase@1.0.0: {}
+
+  botid@1.5.16: {}
 
   brace-expansion@5.0.12:
     dependencies:
