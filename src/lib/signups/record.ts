@@ -91,22 +91,43 @@ function isFlagReason(value: unknown): value is FlagReason {
   return typeof value === 'string' && (FLAG_REASONS as readonly string[]).includes(value);
 }
 
+/**
+ * Known bursts of automated sign-ups from before the bot check existed (UTC, `until` excluded).
+ * A record first saved and last updated inside one is read as flagged `bot_burst`: it stays on
+ * file, but is left out of the digest, the list total and the CSV (unless `?include_flagged=1`).
+ * If the same address later signs up again and passes every check, `updatedAt` moves out of the
+ * window and the person counts again.
+ */
+export const BOT_BURST_WINDOWS: readonly { from: string; until: string }[] = [
+  // 14 to 17 Dec 2026: about 170 automated sign-ups, every 10 to 30 minutes, until 17 Dec 21:44.
+  { from: '2026-12-14T00:00:00.000Z', until: '2026-12-18T00:00:00.000Z' },
+];
+
+function inBotBurst(iso: string): boolean {
+  const t = Date.parse(iso);
+  if (!Number.isFinite(t)) return false;
+  return BOT_BURST_WINDOWS.some((w) => t >= Date.parse(w.from) && t < Date.parse(w.until));
+}
+
 /** Read a stored record defensively. Returns null if it isn't one of ours. */
 export function parseStoredRecord(value: unknown): SignupRecord | null {
   if (!value || typeof value !== 'object') return null;
   const r = value as Record<string, unknown>;
   if (typeof r.email !== 'string' || typeof r.createdAt !== 'string') return null;
   const str = (v: unknown) => (typeof v === 'string' ? v : null);
+  const updatedAt = str(r.updatedAt) ?? r.createdAt;
+  const storedFlag = isFlagReason(r.flagged) ? r.flagged : null;
+  const burst = inBotBurst(r.createdAt) && inBotBurst(updatedAt);
   return {
     id: str(r.id) ?? emailHash(r.email),
     email: r.email,
     firstName: str(r.firstName),
     consentVersion: str(r.consentVersion),
     createdAt: r.createdAt,
-    updatedAt: str(r.updatedAt) ?? r.createdAt,
+    updatedAt,
     submissions: typeof r.submissions === 'number' && r.submissions > 0 ? r.submissions : 1,
     firstSource: readSource(r.firstSource),
     lastSource: readSource(r.lastSource ?? r.firstSource),
-    flagged: isFlagReason(r.flagged) ? r.flagged : null,
+    flagged: storedFlag ?? (burst ? 'bot_burst' : null),
   };
 }
