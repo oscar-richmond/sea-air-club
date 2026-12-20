@@ -3,7 +3,9 @@ import type { EmailMessage, EmailSender } from '../../src/lib/email/resend';
 import { createResendSender, parseRecipients, RESEND_ENDPOINT, senderForEnvironment } from '../../src/lib/email/resend';
 import { digestEmail, escapeHtml, welcomeEmail, WELCOME_SUBJECT } from '../../src/lib/email/templates';
 import { digestWindow, handleDigest, newSignups, type DigestDeps } from '../../src/lib/signups/digest';
+import { applySubmission, parseStoredRecord } from '../../src/lib/signups/record';
 import { createMemoryStore } from '../../src/lib/signups/store';
+import type { SignupStore } from '../../src/lib/signups/store/types';
 import { createSubscribeRateLimiter, handleSubscribe } from '../../src/lib/signups/subscribe';
 import type { SignupRecord } from '../../src/lib/signups/types';
 import { createWelcomeHook } from '../../src/lib/signups/welcome';
@@ -243,6 +245,29 @@ describe('digest route', () => {
     const dry = await setup();
     expect(await (await dry.call('/api/cron/signup-digest?dry=1')).json()).toMatchObject({ dryRun: true, count: 1 });
     expect(dry.sent).toHaveLength(0);
+  });
+
+  it('leaves the 14 to 17 Dec bot burst out of the count and the total', async () => {
+    const blank = { utm_source: null, utm_medium: null, utm_campaign: null, utm_content: null, utm_term: null, referrer: null, page: '/' };
+    const saved = (email: string, at: string) =>
+      JSON.parse(JSON.stringify(applySubmission(null, { email, firstName: null, consentVersion: null, source: blank }, new Date(at))));
+    // Stored files as they are in Blob: none of them carries a flag.
+    const files = [
+      saved('before@sac-unit-test.co.uk', '2026-12-10T09:00:00.000Z'),
+      saved('burst1@sac-unit-test.co.uk', '2026-12-14T07:38:47.000Z'),
+      saved('burst2@sac-unit-test.co.uk', '2026-12-16T12:00:00.000Z'),
+      saved('burst3@sac-unit-test.co.uk', '2026-12-17T21:44:00.000Z'),
+      saved('new@sac-unit-test.co.uk', '2026-12-20T20:00:00.000Z'),
+    ];
+    const store: SignupStore = {
+      kind: 'blob',
+      list: async () => files.map((f) => parseStoredRecord(f)!),
+      get: async () => null,
+      upsert: async () => { throw new Error('not used'); },
+      delete: async () => false,
+    };
+    const { call } = await setup({ getStore: () => store, now: () => new Date('2026-12-22T08:00:20Z') });
+    expect(await (await call('/api/cron/signup-digest?dry=1')).json()).toMatchObject({ count: 1, totalOnList: 2 });
   });
 
   it('reports a send failure as 502', async () => {

@@ -4,6 +4,7 @@ import { describe, expect, it } from 'vitest';
 import { silentLogger } from '../../src/lib/signups/log';
 import {
   applySubmission,
+  BOT_BURST_WINDOWS,
   emailHash,
   parseStoredRecord,
   signupKey,
@@ -91,6 +92,53 @@ describe('parseStoredRecord', () => {
   it('reads an unknown flag as not flagged', () => {
     const stored = { ...applySubmission(null, input(), T1), flagged: 'something-else' };
     expect(parseStoredRecord(stored)?.flagged).toBeNull();
+  });
+});
+
+describe('bot burst of 14 to 17 Dec 2026', () => {
+  const at = (iso: string) => new Date(iso);
+  const stored = (created: string, updated = created, flagged: unknown = null) => ({
+    ...JSON.parse(JSON.stringify(applySubmission(null, input(), at(created)))),
+    updatedAt: updated,
+    flagged,
+  });
+
+  it('covers 14 Dec 00:00 UTC up to, not including, 18 Dec 00:00 UTC', () => {
+    expect(BOT_BURST_WINDOWS).toEqual([
+      { from: '2026-12-14T00:00:00.000Z', until: '2026-12-18T00:00:00.000Z' },
+    ]);
+  });
+
+  it('reads sign-ups saved inside the burst as flagged bot_burst, and keeps them', () => {
+    expect(parseStoredRecord(stored('2026-12-14T00:00:00.000Z'))?.flagged).toBe('bot_burst');
+    expect(parseStoredRecord(stored('2026-12-14T07:38:47.000Z'))?.flagged).toBe('bot_burst');
+    const repeatedInside = stored('2026-12-15T10:00:00.000Z', '2026-12-17T21:44:00.000Z');
+    const record = parseStoredRecord(repeatedInside);
+    expect(record?.flagged).toBe('bot_burst');
+    expect(record?.email).toBe('alex@example.com');
+    expect(record?.createdAt).toBe('2026-12-15T10:00:00.000Z');
+  });
+
+  it('leaves sign-ups before and after the burst alone', () => {
+    expect(parseStoredRecord(stored('2026-12-13T23:59:59.999Z'))?.flagged).toBeNull();
+    expect(parseStoredRecord(stored('2026-12-18T00:00:00.000Z'))?.flagged).toBeNull();
+    expect(parseStoredRecord(stored('2026-11-09T18:00:00.000Z'))?.flagged).toBeNull();
+  });
+
+  it('counts someone again once they sign up after the burst', () => {
+    // Read with updatedAt after the window: someone came back later.
+    const cameBack = stored('2026-12-15T10:00:00.000Z', '2026-12-21T09:00:00.000Z');
+    expect(parseStoredRecord(cameBack)?.flagged).toBeNull();
+  });
+
+  it('keeps a reason that was saved with the record', () => {
+    const honeypot = stored('2026-12-15T10:00:00.000Z', '2026-12-15T10:00:00.000Z', 'honeypot');
+    expect(parseStoredRecord(honeypot)?.flagged).toBe('honeypot');
+  });
+
+  it('ignores a record whose dates do not parse', () => {
+    const bad = { ...stored('2026-12-15T10:00:00.000Z'), createdAt: 'not a date' };
+    expect(parseStoredRecord(bad)?.flagged).toBeNull();
   });
 });
 
@@ -331,6 +379,59 @@ describe('blob store', () => {
     expect(await store.delete('alex@example.com')).toBe(true);
     expect(blob.files.size).toBe(0);
     expect(await store.delete('alex@example.com')).toBe(false);
+  });
+});
+
+describe('blob store and the 14 to 17 Dec bot burst', () => {
+  function seed(blob: ReturnType<typeof fakeBlob>, email: string, createdAt: string) {
+    const record = applySubmission(null, input({ email }), new Date(createdAt));
+    blob.files.set(signupKey(email), { body: JSON.stringify(record), etag: 1 });
+  }
+
+  it('lists burst sign-ups as flagged without changing the stored files', async () => {
+    const blob = fakeBlob();
+    seed(blob, 'early@example.com', '2026-11-20T10:00:00.000Z');
+    seed(blob, 'burst@example.com', '2026-12-15T10:00:00.000Z');
+    seed(blob, 'later@example.com', '2026-12-19T10:00:00.000Z');
+    const before = new Map(blob.files);
+    const store = createBlobStore({ api: blob.api, logger: silentLogger });
+
+    const flags = Object.fromEntries((await store.list()).map((r) => [r.email, r.flagged]));
+    expect(flags).toEqual({
+      'early@example.com': null,
+      'burst@example.com': 'bot_burst',
+      'later@example.com': null,
+    });
+    expect(blob.files).toEqual(before);
+    expect(blob.stats.puts).toHaveLength(0);
+  });
+
+  it('clears the flag when the person signs up again and passes every check', async () => {
+    const blob = fakeBlob();
+    seed(blob, 'burst@example.com', '2026-12-15T10:00:00.000Z');
+    const store = createBlobStore({ api: blob.api, logger: silentLogger });
+
+    const result = await store.upsert(
+      input({ email: 'burst@example.com' }),
+      new Date('2026-12-21T09:00:00.000Z'),
+    );
+    expect(result.created).toBe(false);
+    expect(result.record.flagged).toBeNull();
+    expect((await store.get('burst@example.com'))?.flagged).toBeNull();
+  });
+
+  it('keeps the flag, now saved, when a bot sends the same address again', async () => {
+    const blob = fakeBlob();
+    seed(blob, 'burst@example.com', '2026-12-15T10:00:00.000Z');
+    const store = createBlobStore({ api: blob.api, logger: silentLogger });
+
+    await store.upsert(
+      input({ email: 'burst@example.com', flagged: 'bot' }),
+      new Date('2026-12-21T09:00:00.000Z'),
+    );
+    const saved = JSON.parse(blob.files.get(signupKey('burst@example.com'))!.body);
+    expect(saved.flagged).toBe('bot_burst');
+    expect((await store.get('burst@example.com'))?.flagged).toBe('bot_burst');
   });
 });
 

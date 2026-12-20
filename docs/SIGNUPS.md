@@ -17,6 +17,8 @@ How the early access sign-ups work, how to set them up on Vercel, and how to get
    - **Bot check ([Vercel BotID](https://vercel.com/docs/botid)).** Only for sign-ups that passed everything above. The pop-up's script sends an invisible challenge with the form, and the server asks Vercel whether the request came from a real browser on this site. A bot is handled like spam: a normal "thanks", saved, flagged `bot`, no welcome email. If the check can't run at all (Vercel's check down or misconfigured), the sign-up is flagged `bot_check_failed` and the logs show `Bot check failed, sign-up held back`. Holding back is the safe way round: the Resend account is shared with other sites, and Resend pauses it for all of them if bounces or spam complaints climb.
 
      The no-JavaScript form can't carry the challenge, so its sign-ups are always flagged `bot`. They are kept, so anyone real can be found with `?include_flagged=1` (section 4).
+
+     **Sign-ups from 14 to 17 Dec 2026.** Before the bot check existed, about 170 automated sign-ups arrived over four days. Any record first saved and last updated between 14 Dec 00:00 and 18 Dec 00:00 UTC is read as flagged `bot_burst`: kept, but left out of the digest, the list total and the CSV (unless `?include_flagged=1`). The stored files aren't changed. If one of those addresses signs up again and passes every check, it counts again. The dates are in `BOT_BURST_WINDOWS` in `src/lib/signups/record.ts`; delete the entry to undo this.
 3. The sign-up is saved as one private file per email address. A repeat sign-up updates that file rather than adding a second one.
 4. If a webhook is set up, the sign-up is also posted there (section 6).
 5. A **new** sign-up gets the "You're on the list" welcome email through Resend (section 3.6). Repeat sign-ups don't get a second one.
@@ -286,7 +288,7 @@ curl -i -X POST http://localhost:4321/api/subscribe \
   -H 'Content-Type: application/json' \
   -d '{"email":"test@example.com","firstName":"Test","elapsedMs":3000}'
 curl -u admin:test http://localhost:4321/api/admin/signups.csv
-pnpm test                # unit tests: validation, spam, bot check, storage, CSV, auth, rate limit, webhook, emails, digest
+pnpm test                # unit tests: validation, spam, bot check, Dec 2026 bot burst, storage, CSV, auth, rate limit, webhook, emails, digest
 ```
 
 - Use `@example.com` addresses for every test, never a real person's email.

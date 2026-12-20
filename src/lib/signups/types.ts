@@ -9,9 +9,17 @@
  * - `too_fast`: sent less than a second after the form opened;
  * - `bot`: Vercel BotID said the request didn't come from a real browser on this site;
  * - `bot_check_failed`: the BotID check itself couldn't run, so the sign-up is held back
- *   to be safe (see the error in the logs).
+ *   to be safe (see the error in the logs);
+ * - `bot_burst`: saved during a known burst of automated sign-ups, before the bot check
+ *   existed. Set by date when the record is read, not by a check (see `BOT_BURST_WINDOWS`).
  */
-export const FLAG_REASONS = ['honeypot', 'too_fast', 'bot', 'bot_check_failed'] as const;
+export const FLAG_REASONS = [
+  'honeypot',
+  'too_fast',
+  'bot',
+  'bot_check_failed',
+  'bot_burst',
+] as const;
 export type FlagReason = (typeof FLAG_REASONS)[number];
 
 /** Where a sign-up came from. Every field is optional on the way in, so `null` when absent. */
