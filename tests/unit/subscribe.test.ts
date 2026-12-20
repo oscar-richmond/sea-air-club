@@ -9,6 +9,7 @@ import {
   handleSubscribe,
   type SubscribeDeps,
 } from '../../src/lib/signups/subscribe';
+import { createWelcomeHook } from '../../src/lib/signups/welcome';
 import { formRequest, jsonRequest, multipartRequest, recordingLogger, SITE } from './helpers';
 
 const EMAIL = 'alex@example.com';
@@ -216,6 +217,98 @@ describe('spam is flagged, never thrown away', () => {
     const { send } = setup();
     const res = await send(jsonRequest({ email: 'junk', sac_hp: 'Acme' }));
     expect(res.status).toBe(200);
+  });
+});
+
+describe('bot check (Vercel BotID)', () => {
+  const human = vi.fn(async () => false);
+  const bot = vi.fn(async () => true);
+
+  it('a human sign-up is stored as normal and gets the welcome email', async () => {
+    const welcome = vi.fn(async () => {});
+    const { send, store } = setup({ checkBot: human, welcome });
+    const res = await send(jsonRequest(valid));
+    expect(await json(res)).toEqual({ ok: true, firstName: 'Alex', alreadySubscribed: false });
+    expect((await store.get(EMAIL))?.flagged).toBeNull();
+    expect(welcome).toHaveBeenCalledWith(expect.objectContaining({ flagged: null }), true);
+  });
+
+  it('a bot looks like success but is held back: flagged, no webhook, no welcome email', async () => {
+    const send = vi.fn(async () => ({ id: 'email_1' }));
+    const { send: post, store, fetchMock } = setup({
+      checkBot: bot,
+      webhook: { url: 'https://hooks.example.com/signup' },
+      welcome: createWelcomeHook(
+        { send },
+        { from: 'Sea Air Club <hello@seaairclub.co.uk>', replyTo: undefined, siteUrl: SITE },
+        recordingLogger(),
+      ),
+    });
+    const res = await post(jsonRequest({ ...valid, email: 'guest@sac-unit-test.co.uk' }));
+    expect(res.status).toBe(200);
+    expect(await json(res)).toEqual({ ok: true, firstName: 'Alex', alreadySubscribed: false });
+    const records = await store.list();
+    expect(records).toHaveLength(1);
+    expect(records[0]!.flagged).toBe('bot');
+    expect(fetchMock).not.toHaveBeenCalled();
+    expect(send).not.toHaveBeenCalled();
+  });
+
+  it('the no-JavaScript form, which BotID cannot vouch for, still lands on the thanks page', async () => {
+    const { send, store } = setup({ checkBot: bot });
+    const res = await send(formRequest({ email: EMAIL }));
+    expect(res.status).toBe(303);
+    expect(res.headers.get('location')).toBe(REDIRECT.success);
+    expect((await store.get(EMAIL))?.flagged).toBe('bot');
+  });
+
+  it('holds the sign-up back and logs an error when the check fails', async () => {
+    const failing = vi.fn(async (): Promise<boolean> => {
+      throw new Error('VERCEL_OIDC_TOKEN is not set');
+    });
+    const { send, store, logger } = setup({ checkBot: failing });
+    const res = await send(jsonRequest(valid));
+    expect(res.status).toBe(200);
+    expect((await store.get(EMAIL))?.flagged).toBe('bot_check_failed');
+    const entry = logger.entries.find((e) => e.level === 'error');
+    expect(entry?.message).toBe('Bot check failed, sign-up held back');
+    expect(logger.text()).not.toContain(EMAIL);
+  });
+
+  it('holds the sign-up back when the check takes too long', async () => {
+    const slow = vi.fn(() => new Promise<boolean>(() => {}));
+    const { send, store } = setup({ checkBot: slow, botCheckTimeoutMs: 20 });
+    const res = await send(jsonRequest(valid));
+    expect(res.status).toBe(200);
+    expect((await store.get(EMAIL))?.flagged).toBe('bot_check_failed');
+  });
+
+  it('is not asked about spam already caught, or about invalid submissions', async () => {
+    const check = vi.fn(async () => false);
+    const { send, store } = setup({ checkBot: check });
+    await send(jsonRequest({ ...valid, sac_hp: 'Acme' }));
+    await send(jsonRequest({ ...valid, email: 'not-an-email' }));
+    expect(check).not.toHaveBeenCalled();
+    expect((await store.get(EMAIL))?.flagged).toBe('honeypot');
+  });
+
+  it('a real person signing up after a bot used their address clears the flag', async () => {
+    const verdicts = [true, false];
+    const { send, store } = setup({ checkBot: async () => verdicts.shift() ?? false });
+    await send(jsonRequest(valid));
+    expect((await store.get(EMAIL))?.flagged).toBe('bot');
+    await send(jsonRequest(valid));
+    expect((await store.get(EMAIL))?.flagged).toBeNull();
+  });
+
+  it('logs the verdict with a masked email only', async () => {
+    const { send, logger } = setup({ checkBot: bot });
+    await send(jsonRequest(valid));
+    expect(logger.entries).toContainEqual({
+      level: 'info',
+      message: 'New sign-up',
+      meta: { email: 'a***@example.com', submissions: 1, flagged: 'bot' },
+    });
   });
 });
 

@@ -14,12 +14,15 @@ How the early access sign-ups work, how to set them up on Vercel, and how to get
 
      A first name containing a link (or an email typed in the name box) keeps the sign-up and drops the name.
    - **Validation.** The email is required and must look real. The first name is optional, cleaned, and at most 60 characters.
+   - **Bot check ([Vercel BotID](https://vercel.com/docs/botid)).** Only for sign-ups that passed everything above. The pop-up's script sends an invisible challenge with the form, and the server asks Vercel whether the request came from a real browser on this site. A bot is handled like spam: a normal "thanks", saved, flagged `bot`, no welcome email. If the check can't run at all (Vercel's check down or misconfigured), the sign-up is flagged `bot_check_failed` and the logs show `Bot check failed, sign-up held back`. Holding back is the safe way round: the Resend account is shared with other sites, and Resend pauses it for all of them if bounces or spam complaints climb.
+
+     The no-JavaScript form can't carry the challenge, so its sign-ups are always flagged `bot`. They are kept, so anyone real can be found with `?include_flagged=1` (section 4).
 3. The sign-up is saved as one private file per email address. A repeat sign-up updates that file rather than adding a second one.
 4. If a webhook is set up, the sign-up is also posted there (section 6).
-5. A **new** sign-up gets the "You're on the list" welcome email through Resend (section 3.5). Repeat sign-ups don't get a second one.
+5. A **new** sign-up gets the "You're on the list" welcome email through Resend (section 3.6). Repeat sign-ups don't get a second one.
 6. The visitor sees the thank-you message. Without JavaScript they're redirected to `/join/thanks`.
 
-Every Monday, Wednesday and Friday at 8am UTC, the studio is emailed the new sign-ups since the last run, with a CSV attached for the ResNexus import (section 3.5).
+Every Monday, Wednesday and Friday at 8am UTC, the studio is emailed the new sign-ups since the last run, with a CSV attached for the ResNexus import (section 3.6).
 
 The code is in `src/lib/signups/`. The two routes in `src/pages/api/` are thin wrappers around it.
 
@@ -87,7 +90,16 @@ The dashboard labels may differ slightly from these steps; the choices that matt
 
 If `ADMIN_EXPORT_PASSWORD` isn't set, the export URL returns 404 (it's switched off). After 10 wrong passwords in 15 minutes, an IP address is paused for a while.
 
-### 3.3 Add a Firewall rate limit (recommended)
+### 3.3 Bot check (nothing to set up)
+
+BotID's basic check is free on every Vercel plan and needs no keys. It relies on the project's **Secure backend access with OIDC federation** setting (Project → Settings → Security), which is on for this project (it's the default). If it's ever switched off, every sign-up is flagged `bot_check_failed`.
+
+- The challenge script is served from this site, so the Content-Security-Policy in `vercel.json` doesn't change.
+- `astro dev` always answers "human", so local testing and the end-to-end tests are unaffected. On a preview deployment the check runs for real.
+- If bots ever get past the basic check, **Deep Analysis** (Firewall → Rules → Vercel BotID Deep Analysis) is stronger. It needs a Pro plan and costs $1 per 1,000 checks.
+- Why it was added: from 14 to 17 December 2026 about 170 sign-ups that looked automated arrived every 10 to 30 minutes, from all over the world, and passed the honeypot and timing checks. Nine of their welcome emails bounced and one was reported as spam, which put the shared Resend account at risk. The per-IP rate limit couldn't help: they were slow and came from many places.
+
+### 3.4 Add a Firewall rate limit (recommended)
 
 The built-in rate limit is best effort. It counts per server instance and resets when the instance restarts. Add a Vercel Firewall rule as well:
 
@@ -99,7 +111,7 @@ The built-in rate limit is best effort. It counts per server instance and resets
 
 Rate-limit rules depend on the Vercel plan, so check what the team's plan includes.
 
-### 3.4 Environment variables at a glance
+### 3.5 Environment variables at a glance
 
 | Variable | Needed | What it does |
 | --- | --- | --- |
@@ -116,7 +128,7 @@ Rate-limit rules depend on the Vercel plan, so check what the team's plan includ
 | `SIGNUP_DIGEST_CC` | No | Copied in on the digest (Freddie). Comma-separate several addresses. |
 | `CRON_SECRET` | For the digest | Long random string. Vercel Cron sends it as a bearer token. Unset switches the digest route off (404). Sensitive. |
 
-### 3.5 Welcome email and the Mon/Wed/Fri digest (Resend)
+### 3.6 Welcome email and the Mon/Wed/Fri digest (Resend)
 
 Both are sent through [Resend](https://resend.com), from Oscar's account (domain region: Ireland, `eu-west-1`).
 
@@ -173,7 +185,7 @@ https://seaairclub.co.uk/api/admin/signups.csv?since=2026-11-02
 
 > Confirmed with Vicki (Mon 2 Nov): ResNexus has no API for this, so contacts are imported by hand under **Guests → Import** and tagged with an interest group. Importing doesn't send anyone an email. Emails from ResNexus come from "Sea Air Club" and replies go to the Sea Air Club inbox. Please still confirm the column names the import expects.
 
-1. Use the CSV attached to the Monday, Wednesday or Friday digest email (section 3.5): it holds only the new people since the last one. For the first import, or to catch up, download the full list (section 4), or use `?since=` with the date of the previous import.
+1. Use the CSV attached to the Monday, Wednesday or Friday digest email (section 3.6): it holds only the new people since the last one. For the first import, or to catch up, download the full list (section 4), or use `?since=` with the date of the previous import.
 2. In ResNexus, go to **Guests → Import** and upload the CSV.
 3. Map the columns:
    - **Email** → Email
@@ -274,7 +286,7 @@ curl -i -X POST http://localhost:4321/api/subscribe \
   -H 'Content-Type: application/json' \
   -d '{"email":"test@example.com","firstName":"Test","elapsedMs":3000}'
 curl -u admin:test http://localhost:4321/api/admin/signups.csv
-pnpm test                # unit tests: validation, spam, storage, CSV, auth, rate limit, webhook, emails, digest
+pnpm test                # unit tests: validation, spam, bot check, storage, CSV, auth, rate limit, webhook, emails, digest
 ```
 
 - Use `@example.com` addresses for every test, never a real person's email.

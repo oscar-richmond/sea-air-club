@@ -3,6 +3,17 @@
  * live in `contract.ts`; these are the shapes we store and pass around.
  */
 
+/**
+ * Why a sign-up was held back as likely automated:
+ * - `honeypot`: the hidden field was filled in;
+ * - `too_fast`: sent less than a second after the form opened;
+ * - `bot`: Vercel BotID said the request didn't come from a real browser on this site;
+ * - `bot_check_failed`: the BotID check itself couldn't run, so the sign-up is held back
+ *   to be safe (see the error in the logs).
+ */
+export const FLAG_REASONS = ['honeypot', 'too_fast', 'bot', 'bot_check_failed'] as const;
+export type FlagReason = (typeof FLAG_REASONS)[number];
+
 /** Where a sign-up came from. Every field is optional on the way in, so `null` when absent. */
 export interface SignupSource {
   utm_source: string | null;
@@ -32,8 +43,8 @@ export interface SignupRecord {
   firstSource: SignupSource;
   /** Source of the latest submission. */
   lastSource: SignupSource;
-  /** Set when every submission so far tripped a spam check. Left out of the CSV by default. */
-  flagged: 'honeypot' | 'too_fast' | null;
+  /** Set when every submission so far tripped a spam or bot check. Left out of the CSV by default. */
+  flagged: FlagReason | null;
 }
 
 /** A validated, cleaned submission, ready to store. */
@@ -42,8 +53,8 @@ export interface SignupInput {
   firstName: string | null;
   consentVersion: string | null;
   source: SignupSource;
-  /** Spam check hit for this submission, if any. */
-  flagged?: 'honeypot' | 'too_fast' | null;
+  /** Spam or bot check hit for this submission, if any. */
+  flagged?: FlagReason | null;
 }
 
 export interface UpsertResult {
